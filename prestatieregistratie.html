@@ -174,7 +174,7 @@ function msal_init(){
   if (typeof msal === 'undefined') throw new Error('Microsoft-login kon niet laden (controleer je internetverbinding).');
   if (!inst.clientId) throw new Error('Vul eerst de Client ID in bij Instellingen.');
   msalApp = new msal.PublicClientApplication({
-    auth: { clientId: inst.clientId, authority: 'https://login.microsoftonline.com/common',
+    auth: { clientId: inst.clientId, authority: 'https://login.microsoftonline.com/4c280294-5761-4283-aec2-c53acfc8d7c1',
             redirectUri: window.location.origin + window.location.pathname },
     cache: { cacheLocation: 'localStorage' }
   });
