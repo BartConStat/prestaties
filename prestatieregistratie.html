@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Prestaties">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Prestaties registreren</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root { --c:#1f4e79; --bg:#f4f6f9; --line:#d5dbe3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, system-ui, sans-serif; background:var(--bg); color:#1b1b1b; font-size:17px; }
+  header { background:var(--c); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:19px; }
+  nav { display:flex; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:52px; z-index:4; }
+  nav button { flex:1; padding:12px; border:0; background:none; font-size:16px; color:#555; }
+  nav button.on { color:var(--c); font-weight:600; border-bottom:3px solid var(--c); }
+  main { padding:14px; max-width:720px; margin:0 auto; padding-bottom:40px; }
+  section { display:none; } section.on { display:block; }
+  label { display:block; font-size:14px; color:#444; margin:12px 0 4px; }
+  select, input, textarea { width:100%; padding:12px; font-size:17px; border:1px solid #b9c2cd; border-radius:10px; background:#fff; font-family:inherit; }
+  .post { display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-top:6px; }
+  .post .naam { flex:1; font-size:15px; }
+  .post .naam small { display:block; color:#666; font-size:13px; }
+  .post input { width:96px; text-align:right; padding:8px; }
+  button.primary { width:100%; margin-top:18px; padding:15px; font-size:18px; border:0; border-radius:12px; background:var(--c); color:#fff; font-weight:600; }
+  button.secondary { padding:12px 14px; font-size:16px; border:1px solid var(--c); border-radius:10px; background:#fff; color:var(--c); }
+  .msg { margin-top:12px; padding:10px; border-radius:8px; display:none; }
+  .msg.ok { display:block; background:#e3f4e6; color:#1d6b2c; }
+  .msg.err { display:block; background:#fde7e7; color:#9b1c1c; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .card .top { display:flex; justify-content:space-between; gap:8px; font-weight:600; }
+  .card .sub { font-size:14px; color:#555; margin-top:4px; }
+  .card .bot { display:flex; justify-content:flex-end; margin-top:6px; }
+  .del { border:0; background:none; color:#b42318; font-size:15px; padding:4px; }
+  .muted { color:#666; font-size:14px; }
+  .tot { font-weight:600; margin:10px 0; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+</style>
+</head>
+<body>
+<header><h1>Prestaties registreren</h1></header>
+<nav>
+  <button id="tab-in" class="on" onclick="show('in')">Invoeren</button>
+  <button id="tab-ov" onclick="show('ov')">Overzicht</button>
+  <button id="tab-li" onclick="show('li')">Lijsten</button>
+</nav>
+<main>
+
+<section id="in" class="on">
+  <label for="dossier">Dossier</label>
+  <select id="dossier"></select>
+
+  <label for="datum">Datum</label>
+  <input type="date" id="datum">
+
+  <label for="aard">Aard prestatie</label>
+  <select id="aard"></select>
+
+  <label>Ereloonposten – vul het aantal in per post</label>
+  <div id="posten"></div>
+
+  <label for="opm">Opmerking (optioneel)</label>
+  <textarea id="opm" rows="2"></textarea>
+
+  <button class="primary" onclick="bewaar()">Prestatie bewaren</button>
+  <div id="msg" class="msg"></div>
+</section>
+
+<section id="ov">
+  <div class="actions">
+    <button class="primary" style="margin-top:0" onclick="exporteer()">Exporteer naar Excel</button>
+  </div>
+  <div class="muted" id="teller"></div>
+  <div class="tot" id="totaal"></div>
+  <div id="lijst"></div>
+</section>
+
+<section id="li">
+  <p class="muted">De lijsten komen uit <b>Dossiers.xlsx</b>, <b>aardprestatie.xlsx</b> en <b>ereloonposten.xlsx</b>. Kies hieronder een bestand om de lijst te vervangen door een nieuwere versie uit de Bestanden-app.</p>
+  <label for="lijsttype">Welke lijst?</label>
+  <select id="lijsttype">
+    <option value="dossiers">Dossiers (Dossiers.xlsx)</option>
+    <option value="aard">Aard prestatie (aardprestatie.xlsx)</option>
+    <option value="posten">Ereloonposten (ereloonposten.xlsx)</option>
+  </select>
+  <label for="bestand">Bestand kiezen</label>
+  <input type="file" id="bestand" accept=".xlsx,.xls">
+  <div class="actions"><button class="secondary" onclick="resetLijsten()">Standaardlijsten herstellen</button></div>
+  <div id="msg2" class="msg"></div>
+</section>
+</main>
+
+<script>
+const STANDAARD = {
+  dossiers: [{"code": "BD251020/537", "naam": "PanTera nv t./ Wisico tm"}, {"code": "BM240308/493", "naam": "AG Vespa  t./ Strabag Belgium nv, Korteknie Stuhlmacher Architecten bv, Util cv"}, {"code": "BM251113/539", "naam": "Meir Corner nv t./ Karel de Grote Hogeschool en Besix-Wycor tm"}, {"code": "BM260917/550", "naam": "IBO nv t./ Woonpunt Zennevallei bv"}, {"code": "GB221117/448", "naam": "VME Parkoase te Leuven (Heverlee) t/ Top-C Projects nv"}, {"code": "GB231017/483", "naam": "Smart Buildings bv t./ HVSE Services bv"}, {"code": "GB240202/490", "naam": "De Cock A. e,a. T./ Matexi Projects nv"}, {"code": "GB240507/502", "naam": "MUBA nv t./ Desiron Chrétien"}, {"code": "GB240628/506", "naam": "VME Dambruggestraat 33-35 t./ de nv Groep Bossuyt, de bvba Interior Design Bureau"}, {"code": "GB240919/509", "naam": "Stad Oostende & Politiezone van Oostende t./ THV WGC-Democo/Politie Oostende THV, Willemen Construct nv, Democo nv, Farys ov, Kempische Aluminiumconstructie nv, Sprangers nv, Alural Belgium nv, Creat Services , Axalta Coating bv & Anders Construct"}, {"code": "GB250218/521", "naam": "Egide Meertens Plus Architecten bv t./ Louwet M. & Leppens J."}, {"code": "GB261014/552", "naam": "V-FOLD bv t./ Molenbeemden bv"}, {"code": "GE160311/264", "naam": "VME Residentie Koning Albert t./ B.W.K. NV"}, {"code": "GE190903/336", "naam": "Vanhout nv T./ Urbion bvba"}, {"code": "GE200624/362", "naam": "Vooruitzien cv t./ Bouwwerken gebroeders Janssen bv"}, {"code": "GE200625/361", "naam": "Petitjean M. en Michiels P. t./ Ar-Co Architekten Coöperatief cvba, HDI Global SE en Van Tomme F."}, {"code": "GE200708/365", "naam": "Pontes (Opdraver) t./ Vanhout Projects nv"}, {"code": "GE210629/390", "naam": "Colas Noord nv t./ de gemeente Lummen, het Vlaams gewest, Fluvius System Operator cv, Tractebel Engineering nv, Steinzeug-Keramo nv, MS Amlin Insurance ev & Fluvius Limburg ov"}, {"code": "GE220209/406", "naam": "Strabag nv t./ CIP nv, Ono multiprofessionele architectenvennootschap bv, Ingenium nv & Establis Roeselare nv"}, {"code": "GE220223/411", "naam": "Object bv t./ Strabag Belgium nv & CIP nv"}, {"code": "GE220622/429", "naam": "TDS Warehousing nv t./ Firma V. De Cnodder bv & Belasco nv"}, {"code": "GE220715/432", "naam": "de Hemricourt W. t./ P&V Verzekeringen cv, Ibis nv & de Hemricourt de Grunne A."}, {"code": "GE220715/433", "naam": "VME Sterea 13 en 13A t./ Urbion bv & Vanhout nv"}, {"code": "GE220908/435", "naam": "VME Balk van Beel e.a. t./ Willemen Construct nv e.a."}, {"code": "GE221031/445", "naam": "Panis I. & Verkest M. t./ Architeam Multiprofessionele Architectenvennootschap bv, Dakwerken V. Dieltjens bv & Bouwbedrijf De Spijker bv"}, {"code": "GE230220/459", "naam": "Strabag Belgium nv t./ CIP nv, THV Carusso St John Architects - Bureau Bouwtechniek, Multiprofessionele Architectenvennootschap Bureau Bouwtechniek nv, Ingenium nv & Establis Roeselare nv"}, {"code": "GE230307/460", "naam": "Immo Zetrud bv t./ Eiland 7 Architecten bv, EBM Construct bv, De Winter N., Dethier J., Vandeginste A., Deglinne B., Van Brussel J., Karakter Konstruct bv, Wintek nv, AG Insurance nv, EDB bv & PUR Isolations bv"}, {"code": "GE230426/470", "naam": "Strabag Belgium nv t./ CIP Construction & Investment Partners nv ea. (Cadix)"}, {"code": "GE230810/479", "naam": "Pegatrim bv t./ Equans Services nv"}, {"code": "GE231124/485", "naam": "VME Residentie Falconhoven t./ CIP Construction & Investment Partners nv ea."}, {"code": "GE231124/486", "naam": "Nationale Maatschappij der Belgische Spoorwegen nv, Democo nv, Willemen Construct nv, Seco Belgium nv, Janssens bv, Eukurios bv & MS Amlin Insurance ev t./ Engitop bv"}, {"code": "GE240103/488", "naam": "Altez nv t./ Van Colen Potatoes nv & Gilleman nv"}, {"code": "GE240318/496", "naam": "Gemeente Nijlen t./ Gillion Construct nv, Architectuuratelier Ambiorix bv, MS Amlin Insurance se, Bureau voor Architectuur en Stabiliteit Dirk Jaspaert & Kaizer bv"}, {"code": "GE240529/503", "naam": "Vabuco-Mobibel bv t./ Bouwprojecten Vanderydt bv, Vercammen M., Federale Verzekeringen cvba, Thebo bv, Peeters Dries grond- en infrastructuurwerken nv"}, {"code": "GE240722/508", "naam": "Kolmont Woonprojecten nv t./ Architectenbureau Buro 2 bv, Cordeel Zetel Hoestelt nv, Laeremans J., Schouteden R. H., Zuidzicht IV VME, Buro ll & Archi +  l nv, Molkens T."}, {"code": "GE240925/511", "naam": "Taxandria bv t./ MYArchitect bv, Leesen Bouw - Afbouw En Finishers bv, Ramen Dexters bv, Verelst Projects bv & Leanaerts Consoorten"}, {"code": "GE241022/512", "naam": "Belfius Verzekeringen nv t./ Akkoç B."}, {"code": "GE250108/516", "naam": "Abattoir nv t./ Baukunst nv, CIT Blaton nv, Multiprofessionele Architectenvennootschap Bureau Bouwtechniek nv en Util bv"}, {"code": "GE250108/516U", "naam": "Abattoir nv t./ Baukunst nv, CIT Blaton nv, Multiprofessionele Architectenvennootschap Bureau Bouwtechniek nv, Util bv en Sweco bv"}, {"code": "GE250715/532", "naam": "Lenaerts S. & Appermont B. P-J. t./ Stuma bv"}, {"code": "GE250909/534", "naam": "Immobilier - Matériaux - Construction (Immaco) nv t./ KBC Verzekeringen nv"}, {"code": "GE250911/533", "naam": "Terhills nv, Immo Terhills Villa nv, Terhills Vakantieparken nv t./ Willemen Bouw nv, Machiels Building Solutions nv, Tractebel Engineering nv, Architectenbureau Buelens bv, Craps Erik, Willemen Infra nv, Wegenbouw Van de Kreeke nv, MSIG Europe se ea."}, {"code": "GE251017/536", "naam": "Paintings & Industrial Coatings bv t./ Luckx.Pro bv & Wonen in Limburg bv"}, {"code": "GE251125/540", "naam": "VME Association des Copropriétaires de la Résidence Livingstone 1 à Bruxelles t./ Cordeel Zetel Temse nv, Archi 2000 bv & Immobiliere Restaurants et Cafes"}, {"code": "GE261002/551", "naam": "VME Residentie Sterea 17 t./ Urbion bv & Vanhout nv"}, {"code": "ME260420/547", "naam": "Stad Aarschot t./ Vanderstraeten-Execon tm & Korteknie Stuhlmacher Architecten bv"}, {"code": "ME260513/548", "naam": "Vaso Constructions bv t./ Haex nv, M.B.C. Engineering bv & Forum Estates nv"}],
+  aard: [{"code": "VAW", "omschrijving": "Vergadering tot aanvang der werkzaamheden"}, {"code": "ATV", "omschrijving": "Aanvullende technische vergadering"}, {"code": "BMS", "omschrijving": "Bemiddelingssessie"}, {"code": "STU", "omschrijving": "Studie"}, {"code": "VBR", "omschrijving": "Voorbereiding"}, {"code": "VERS", "omschrijving": "Verslag"}, {"code": "VV", "omschrijving": "Voorverslag"}, {"code": "DV", "omschrijving": "Definitief verslag"}, {"code": "VERG", "omschrijving": "Vergadering"}, {"code": "TEL", "omschrijving": "Telefonisch contact"}, {"code": "DOS", "omschrijving": "Dossier"}],
+  posten: [{"code": "Ereloon BP", "omschrijving": "Ereloon Bart Plevoets"}, {"code": "Ereloon KR", "omschrijving": "Ereloon Kathleen Renard"}, {"code": "Dactyl.", "omschrijving": "Dactylografie"}, {"code": "Briefw.", "omschrijving": "Briefwisseling"}, {"code": "Ver Email", "omschrijving": "Verwerking email"}, {"code": "Verpl km", "omschrijving": "Km vergoeding verplaatsing"}, {"code": "Ereloon verpl", "omschrijving": "Ereloon vergoeding verplaatsing"}, {"code": "Secretariaat", "omschrijving": "Secretariaat"}, {"code": "Aang. Zend.", "omschrijving": "Aangetekende zending"}, {"code": "Pakket", "omschrijving": "Pakketzending"}, {"code": "Foto", "omschrijving": "Foto"}, {"code": "Fotokopie zw", "omschrijving": "Fotokopie zwart/wit"}, {"code": "Fotokopie kl", "omschrijving": "Fotokopie kleur"}, {"code": "Fotokopie A3", "omschrijving": "Fotokopie A3"}, {"code": "Varia", "omschrijving": "Varia"}, {"code": "Derden", "omschrijving": "Kosten aan derden"}]
+};
+const KEY_LIJSTEN = 'registratie-lijsten-v1';
+const KEY_PRESTATIES = 'registratie-prestaties-v2';
+
+let lijsten = JSON.parse(localStorage.getItem(KEY_LIJSTEN) || 'null') || JSON.parse(JSON.stringify(STANDAARD));
+let prestaties = JSON.parse(localStorage.getItem(KEY_PRESTATIES) || '[]');
+
+function bewaarLijsten(){ localStorage.setItem(KEY_LIJSTEN, JSON.stringify(lijsten)); }
+function bewaarPrestaties(){ localStorage.setItem(KEY_PRESTATIES, JSON.stringify(prestaties)); }
+
+function vul(sel, items, leegTekst){
+  sel.innerHTML = '';
+  const o = document.createElement('option');
+  o.value = ''; o.textContent = leegTekst; sel.appendChild(o);
+  items.forEach(it => {
+    const op = document.createElement('option');
+    op.value = it.code; op.textContent = it.label; sel.appendChild(op);
+  });
+}
+
+// Alle ereloonposten staan in het formulier, elk met een eigen invulvak voor het aantal
+function vulKeuzes(){
+  vul(document.getElementById('dossier'),
+      lijsten.dossiers.map(d => ({code:d.code, label:d.code + ' – ' + d.naam})),
+      '— kies een dossier —');
+  vul(document.getElementById('aard'),
+      lijsten.aard.map(a => ({code:a.code, label:a.code + ' – ' + a.omschrijving})),
+      '— kies een aard —');
+  const cont = document.getElementById('posten');
+  cont.innerHTML = '';
+  lijsten.posten.forEach(p => {
+    const rij = document.createElement('div');
+    rij.className = 'post';
+    rij.innerHTML = `<div class="naam"></div><input type="text" inputmode="decimal" placeholder="0" data-post="${p.code}">`;
+    rij.querySelector('.naam').innerHTML = '';
+    rij.querySelector('.naam').append(p.code + ' ', Object.assign(document.createElement('small'), {textContent: p.omschrijving}));
+    cont.appendChild(rij);
+  });
+}
+
+function vandaag(){ return new Date().toLocaleDateString('sv-SE'); }
+function getal(s){ const v = parseFloat(String(s).trim().replace(',', '.')); return isNaN(v) ? null : v; }
+function melding(id, tekst, ok){
+  const m = document.getElementById(id);
+  m.textContent = tekst; m.className = 'msg ' + (ok ? 'ok' : 'err');
+  clearTimeout(m._t); m._t = setTimeout(() => m.className = 'msg', 3000);
+}
+function show(naam){
+  ['in','ov','li'].forEach(s => {
+    document.getElementById(s).classList.toggle('on', s===naam);
+    document.getElementById('tab-'+s).classList.toggle('on', s===naam);
+  });
+  if (naam==='ov') toonOverzicht();
+}
+function naamDossier(code){ const d = lijsten.dossiers.find(x => x.code===code); return d ? d.naam : ''; }
+function omsch(lijst, code){ const x = lijsten[lijst].find(y => y.code===code); return x ? x.omschrijving : code; }
+
+// ---- Invoer: één regel per ingevulde ereloonpost ----
+function bewaar(){
+  const dossier = document.getElementById('dossier').value;
+  const aard = document.getElementById('aard').value;
+  const datum = document.getElementById('datum').value;
+  const opm = document.getElementById('opm').value.trim();
+
+  if (!dossier) return melding('msg', 'Kies eerst een dossier.', false);
+  if (!datum) return melding('msg', 'Vul een datum in.', false);
+  if (!aard) return melding('msg', 'Kies een aard prestatie.', false);
+
+  const invoer = [...document.querySelectorAll('#posten input')];
+  const nieuw = [];
+  for (const inp of invoer){
+    const raw = inp.value.trim();
+    if (raw === '') continue;
+    const aantal = getal(raw);
+    if (aantal === null || aantal <= 0) return melding('msg', 'Ongeldig aantal bij ' + inp.dataset.post + '.', false);
+    nieuw.push({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2,7),
+      datum, dossier, aard, post: inp.dataset.post, aantal, opm,
+      ingevoerd: new Date().toISOString()
+    });
+  }
+  if (!nieuw.length) return melding('msg', 'Vul het aantal in bij minstens één ereloonpost.', false);
+
+  prestaties.push(...nieuw);
+  bewaarPrestaties();
+  invoer.forEach(i => i.value = '');
+  document.getElementById('opm').value = '';
+  document.getElementById('aard').value = '';
+  melding('msg', nieuw.length + ' ereloonpost(en) bewaard.', true);
+}
+
+// ---- Overzicht ----
+function toonOverzicht(){
+  const lijst = document.getElementById('lijst');
+  lijst.innerHTML = '';
+  const gesorteerd = [...prestaties].sort((a,b) => b.datum.localeCompare(a.datum) || b.ingevoerd.localeCompare(a.ingevoerd));
+  document.getElementById('teller').textContent = prestaties.length + ' regels bewaard op dit toestel';
+  const totaal = prestaties.reduce((s,p) => s + p.aantal, 0);
+  document.getElementById('totaal').textContent = 'Totaal aantal: ' + totaal.toLocaleString('nl-BE');
+  if (!gesorteerd.length){ lijst.innerHTML = '<p class="muted">Nog geen prestaties.</p>'; return; }
+  gesorteerd.forEach(p => {
+    const d = document.createElement('div');
+    d.className = 'card';
+    d.innerHTML = `
+      <div class="top"><span></span><span></span></div>
+      <div class="sub"></div>
+      <div class="sub"></div>
+      <div class="bot"><button class="del">Verwijderen</button></div>`;
+    const top = d.querySelectorAll('.top span');
+    top[0].textContent = p.dossier + ' · ' + naamDossier(p.dossier);
+    top[1].textContent = p.datum.split('-').reverse().join('/');
+    const sub = d.querySelectorAll('.sub');
+    sub[0].textContent = p.aard + ' – ' + omsch('aard', p.aard);
+    sub[1].textContent = p.post + ' – ' + omsch('posten', p.post) + ' · aantal: ' + p.aantal.toLocaleString('nl-BE') + (p.opm ? ' · ' + p.opm : '');
+    d.querySelector('.del').onclick = () => {
+      if (confirm('Deze regel verwijderen?')){
+        prestaties = prestaties.filter(x => x.id !== p.id);
+        bewaarPrestaties(); toonOverzicht();
+      }
+    };
+    lijst.appendChild(d);
+  });
+}
+
+// ---- Export naar Excel ----
+async function exporteer(){
+  if (!prestaties.length) return alert('Er zijn nog geen prestaties om te exporteren.');
+  const wb = XLSX.utils.book_new();
+
+  const rijen = [...prestaties].sort((a,b) => a.datum.localeCompare(b.datum)).map(p => ({
+    Datum: new Date(p.datum + 'T12:00:00'),
+    Dossiernummer: p.dossier,
+    Dossiernaam: naamDossier(p.dossier),
+    'Aard code': p.aard,
+    'Aard prestatie': omsch('aard', p.aard),
+    'Ereloonpost code': p.post,
+    'Ereloonpost': omsch('posten', p.post),
+    Aantal: p.aantal,
+    Opmerking: p.opm
+  }));
+  const ws = XLSX.utils.json_to_sheet(rijen);
+  ws['!cols'] = [{wch:12},{wch:16},{wch:40},{wch:10},{wch:34},{wch:16},{wch:28},{wch:9},{wch:30}];
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({s:{r:0,c:0}, e:{r:rijen.length, c:8}}) };
+  for (let r = 1; r <= rijen.length; r++){
+    const cel = ws[XLSX.utils.encode_cell({r, c:0})]; if (cel) cel.z = 'dd/mm/yyyy';
+  }
+  XLSX.utils.book_append_sheet(wb, ws, 'Prestaties');
+
+  // Overzicht per dossier: één kolom per ereloonpost
+  const per = {};
+  prestaties.forEach(p => {
+    per[p.dossier] = per[p.dossier] || { Dossiernummer:p.dossier, Dossiernaam: naamDossier(p.dossier) };
+    per[p.dossier][p.post] = (per[p.dossier][p.post] || 0) + p.aantal;
+  });
+  const wsS = XLSX.utils.json_to_sheet(Object.values(per));
+  wsS['!cols'] = [{wch:16},{wch:40}];
+  XLSX.utils.book_append_sheet(wb, wsS, 'Per dossier');
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lijsten.dossiers.map(d => ({Dossier:d.code, Naam:d.naam}))), 'Dossiers');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lijsten.aard.map(a => ({Code:a.code, Omschrijving:a.omschrijving}))), 'Aardprestatie');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lijsten.posten.map(p => ({Code:p.code, Omschrijving:p.omschrijving}))), 'Ereloonposten');
+
+  const naam = 'prestaties_' + vandaag() + '.xlsx';
+  const out = XLSX.write(wb, { bookType:'xlsx', type:'array', cellDates:true });
+  const bestand = new File([out], naam, { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  if (navigator.canShare && navigator.canShare({ files:[bestand] })){
+    try { await navigator.share({ files:[bestand], title: naam }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  XLSX.writeFile(wb, naam);
+}
+
+// ---- Lijsten importeren ----
+document.getElementById('bestand').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const soort = document.getElementById('lijsttype').value;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type:'array' });
+    const rijen = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:null });
+    let nieuw;
+    if (soort === 'dossiers'){
+      nieuw = rijen.filter(r => r && r[0] && r[2]).map(r => ({ code:String(r[0]).trim(), naam:String(r[2]).trim() }));
+    } else {
+      nieuw = rijen.filter(r => r && r[1] && r[2]).map(r => ({ code:String(r[1]).trim(), omschrijving:String(r[2]).trim() }));
+    }
+    if (!nieuw.length) throw new Error('Geen gegevens gevonden in dit bestand.');
+    lijsten[soort] = nieuw;
+    bewaarLijsten(); vulKeuzes();
+    melding('msg2', nieuw.length + ' regels geladen.', true);
+  } catch (err) {
+    melding('msg2', 'Fout: ' + err.message, false);
+  }
+  e.target.value = '';
+});
+
+function resetLijsten(){
+  if (!confirm('De lijsten terugzetten naar de standaardversie?')) return;
+  lijsten = JSON.parse(JSON.stringify(STANDAARD)); bewaarLijsten(); vulKeuzes();
+  melding('msg2', 'Standaardlijsten hersteld.', true);
+}
+
+document.getElementById('datum').value = vandaag();
+vulKeuzes();
+</script>
+</body>
+</html>
