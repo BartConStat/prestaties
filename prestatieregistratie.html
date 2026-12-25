@@ -7,6 +7,17 @@
 <meta name="apple-mobile-web-app-title" content="Prestaties">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Prestaties registreren</title>
+<script>
+// Toon fouten direct op het scherm (ook op iPhone zonder console)
+window.addEventListener('error', function(e){
+  var b = document.getElementById('fout');
+  if (b) { b.style.display = 'block'; b.textContent += 'Fout: ' + (e.message || e) + ' (regel ' + (e.lineno || '?') + ')\n'; }
+});
+window.addEventListener('unhandledrejection', function(e){
+  var b = document.getElementById('fout');
+  if (b) { b.style.display = 'block'; b.textContent += 'Fout: ' + (e.reason && e.reason.message ? e.reason.message : e.reason) + '\n'; }
+});
+</script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.27.0/lib/msal-browser.min.js"></script>
 <style>
@@ -15,6 +26,7 @@
   body { margin:0; font-family: -apple-system, system-ui, sans-serif; background:var(--bg); color:#1b1b1b; font-size:17px; }
   header { background:var(--c); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; }
   header h1 { margin:0; font-size:19px; }
+  header small { opacity:.7; font-size:12px; margin-left:6px; }
   nav { display:flex; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:52px; z-index:4; }
   nav button { flex:1; padding:12px; border:0; background:none; font-size:16px; color:#555; }
   nav button.on { color:var(--c); font-weight:600; border-bottom:3px solid var(--c); }
@@ -34,13 +46,15 @@
   .msg.info { display:block; background:#e8f0fa; color:#1f4e79; }
   .muted { color:#666; font-size:14px; }
   .actions { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+  #fout { display:none; background:#9b1c1c; color:#fff; padding:10px; font-size:14px; white-space:pre-wrap; position:sticky; top:0; z-index:9; }
 </style>
 </head>
 <body>
-<header><h1>Prestaties registreren</h1></header>
+<div id="fout"></div>
+<header><h1>Prestaties registreren <small>v3</small></h1></header>
 <nav>
-  <button id="tab-in" class="on" onclick="show('in')">Invoeren</button>
-  <button id="tab-in2" onclick="show('st')">Instellingen</button>
+  <button id="tab-in" class="on">Invoeren</button>
+  <button id="tab-st">Instellingen</button>
 </nav>
 <main>
 
@@ -54,7 +68,7 @@
   <label>Kostenposten – vul het aantal in</label>
   <div id="posten"></div>
 
-  <button class="primary" id="bewaarknop" onclick="bewaar()">Opslaan in OneDrive</button>
+  <button class="primary" id="bewaarknop">Opslaan in OneDrive</button>
   <div id="msg" class="msg"></div>
 </section>
 
@@ -72,20 +86,20 @@
   <label for="pad">Bestandspad in OneDrive</label>
   <input id="pad" value="/prestaties.xlsx">
   <div class="actions">
-    <button class="primary" style="margin-top:0" onclick="bewaarInstellingen()">Instellingen opslaan</button>
+    <button class="primary" style="margin-top:0" id="knopInst">Instellingen opslaan</button>
   </div>
   <div class="actions">
-    <button class="secondary" onclick="inloggen()">Inloggen bij OneDrive</button>
-    <button class="secondary" onclick="uitloggen()">Uitloggen</button>
+    <button class="secondary" id="knopIn">Inloggen bij OneDrive</button>
+    <button class="secondary" id="knopUit">Uitloggen</button>
   </div>
-  <label for="bestand">Lijsten vervangen (optioneel)</label>
+  <label for="lijsttype">Lijsten vervangen (optioneel)</label>
   <select id="lijsttype">
     <option value="dossiers">Dossiers (Dossiers.xlsx)</option>
     <option value="aard">Aard prestatie (aardprestatie.xlsx)</option>
     <option value="posten">Kostenposten (ereloonposten.xlsx)</option>
   </select>
   <input type="file" id="bestand" accept=".xlsx,.xls" style="margin-top:6px">
-  <div class="actions"><button class="secondary" onclick="resetLijsten()">Standaardlijsten herstellen</button></div>
+  <div class="actions"><button class="secondary" id="knopReset">Standaardlijsten herstellen</button></div>
   <div id="msg2" class="msg"></div>
 </section>
 </main>
@@ -103,23 +117,27 @@ const KEY_INST = 'registratie-instellingen-v1';
 const KEY_WACHT = 'registratie-wachtrij-v1';
 const SCOPES = ['Files.ReadWrite'];
 
-let lijsten = JSON.parse(localStorage.getItem(KEY_LIJSTEN) || 'null') || JSON.parse(JSON.stringify(STANDAARD));
-let inst = JSON.parse(localStorage.getItem(KEY_INST) || '{}');
+function $(id){ return document.getElementById(id); }
+function leesJSON(sleutel, standaard){
+  try { return JSON.parse(localStorage.getItem(sleutel)) || standaard; } catch(e) { return standaard; }
+}
+let lijsten = leesJSON(KEY_LIJSTEN, null) || JSON.parse(JSON.stringify(STANDAARD));
+let inst = leesJSON(KEY_INST, {});
 let msalApp = null;
 
 function bewaarLijsten(){ localStorage.setItem(KEY_LIJSTEN, JSON.stringify(lijsten)); }
 function bewaarInst(){ localStorage.setItem(KEY_INST, JSON.stringify(inst)); }
 
 function melding(id, tekst, soort){
-  const m = document.getElementById(id);
+  const m = $(id);
   m.textContent = tekst; m.className = 'msg ' + soort;
   clearTimeout(m._t); if (soort !== 'info') m._t = setTimeout(() => m.className = 'msg', 4000);
 }
 function show(naam){
-  ['in','st'].forEach(s => {
-    document.getElementById(s).classList.toggle('on', s===naam);
-    document.getElementById('tab-'+(s==='in'?'in':'in2')).classList.toggle('on', s===naam);
-  });
+  $('in').classList.toggle('on', naam === 'in');
+  $('st').classList.toggle('on', naam === 'st');
+  $('tab-in').classList.toggle('on', naam === 'in');
+  $('tab-st').classList.toggle('on', naam === 'st');
 }
 
 function vul(sel, items, leegTekst){
@@ -132,11 +150,9 @@ function vul(sel, items, leegTekst){
   });
 }
 function vulKeuzes(){
-  vul(document.getElementById('dossier'),
-      lijsten.dossiers.map(d => ({code:d.code, label:d.code + ' – ' + d.naam})), '— kies een dossier —');
-  vul(document.getElementById('aard'),
-      lijsten.aard.map(a => ({code:a.code, label:a.code + ' – ' + a.omschrijving})), '— kies een aard —');
-  const cont = document.getElementById('posten');
+  vul($('dossier'), lijsten.dossiers.map(d => ({code:d.code, label:d.code + ' – ' + d.naam})), '— kies een dossier —');
+  vul($('aard'), lijsten.aard.map(a => ({code:a.code, label:a.code + ' – ' + a.omschrijving})), '— kies een aard —');
+  const cont = $('posten');
   cont.innerHTML = '';
   lijsten.posten.forEach(p => {
     const rij = document.createElement('div');
@@ -155,6 +171,7 @@ function getal(s){ const v = parseFloat(String(s).trim().replace(',', '.')); ret
 // ---- Microsoft login (MSAL) ----
 function msal_init(){
   if (msalApp) return msalApp;
+  if (typeof msal === 'undefined') throw new Error('Microsoft-login kon niet laden (controleer je internetverbinding).');
   if (!inst.clientId) throw new Error('Vul eerst de Client ID in bij Instellingen.');
   msalApp = new msal.PublicClientApplication({
     auth: { clientId: inst.clientId, authority: 'https://login.microsoftonline.com/common',
@@ -181,9 +198,12 @@ async function inloggen(){
   catch (e) { melding('msg2', e.message, 'err'); }
 }
 async function uitloggen(){
-  const app = msal_init(); await app.initialize();
-  const konto = app.getAllAccounts()[0];
-  if (konto) await app.logoutRedirect({ account: konto });
+  try {
+    const app = msal_init(); await app.initialize();
+    const konto = app.getAllAccounts()[0];
+    if (konto) await app.logoutRedirect({ account: konto });
+    else melding('msg2', 'Je bent al uitgelogd.', 'info');
+  } catch (e) { melding('msg2', e.message, 'err'); }
 }
 
 // ---- Excel in OneDrive ----
@@ -229,8 +249,7 @@ async function schrijf(tok, bestaand, etag, rijData){
 
   const headers = { Authorization:'Bearer '+tok, 'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
   if (etag) headers['If-Match'] = etag;
-  const r = await fetch(bestandUrl() + ':/content', { method:'PUT', headers, body: out });
-  return r;
+  return await fetch(bestandUrl() + ':/content', { method:'PUT', headers, body: out });
 }
 
 async function bewaarOnline(rijData){
@@ -246,7 +265,7 @@ async function bewaarOnline(rijData){
 }
 
 // Wachtrij voor als er geen verbinding is
-function wachtrij(){ return JSON.parse(localStorage.getItem(KEY_WACHT) || '[]'); }
+function wachtrij(){ return leesJSON(KEY_WACHT, []); }
 function zetWachtrij(w){ localStorage.setItem(KEY_WACHT, JSON.stringify(w)); }
 async function verwerkWachtrij(){
   const w = wachtrij();
@@ -261,8 +280,8 @@ async function verwerkWachtrij(){
 
 // ---- Invoer ----
 async function bewaar(){
-  const dossier = document.getElementById('dossier').value;
-  const aard = document.getElementById('aard').value;
+  const dossier = $('dossier').value;
+  const aard = $('aard').value;
   if (!dossier) return melding('msg', 'Kies eerst een dossiernummer.', 'err');
   if (!aard) return melding('msg', 'Kies een aard prestatie.', 'err');
 
@@ -276,7 +295,7 @@ async function bewaar(){
   }
   if (!Object.keys(aantallen).length) return melding('msg', 'Vul het aantal in bij minstens één kostenpost.', 'err');
 
-  const knop = document.getElementById('bewaarknop');
+  const knop = $('bewaarknop');
   knop.disabled = true;
   melding('msg', 'Opslaan in OneDrive…', 'info');
   const rijData = { dossier, aard, aantallen };
@@ -285,7 +304,7 @@ async function bewaar(){
     await verwerkWachtrij();
     melding('msg', 'Prestatie opgeslagen in OneDrive.', 'ok');
     document.querySelectorAll('#posten input').forEach(i => i.value = '');
-    document.getElementById('aard').value = '';
+    $('aard').value = '';
   } catch (e) {
     const w = wachtrij(); w.push(rijData); zetWachtrij(w);
     melding('msg', 'Niet opgeslagen: ' + e.message + '\nDe prestatie staat in de wachtrij en wordt bij de volgende keer opgestuurd.', 'err');
@@ -295,16 +314,16 @@ async function bewaar(){
 }
 
 function bewaarInstellingen(){
-  inst.clientId = document.getElementById('clientid').value.trim();
-  inst.pad = document.getElementById('pad').value.trim() || '/prestaties.xlsx';
+  inst.clientId = $('clientid').value.trim();
+  inst.pad = $('pad').value.trim() || '/prestaties.xlsx';
   bewaarInst(); msalApp = null;
   melding('msg2', 'Instellingen opgeslagen.', 'ok');
 }
 
 // ---- Lijsten ----
-document.getElementById('bestand').addEventListener('change', async e => {
+$('bestand').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
-  const soort = document.getElementById('lijsttype').value;
+  const soort = $('lijsttype').value;
   try {
     const wb = XLSX.read(await f.arrayBuffer(), { type:'array' });
     const rijen = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header:1, defval:null });
@@ -325,8 +344,29 @@ function resetLijsten(){
   melding('msg2', 'Standaardlijsten hersteld.', 'ok');
 }
 
+// ---- Knoppen koppelen (addEventListener, zodat ze altijd werken) ----
+$('tab-in').addEventListener('click', () => show('in'));
+$('tab-st').addEventListener('click', () => show('st'));
+$('bewaarknop').addEventListener('click', bewaar);
+$('knopInst').addEventListener('click', bewaarInstellingen);
+$('knopIn').addEventListener('click', inloggen);
+$('knopUit').addEventListener('click', uitloggen);
+$('knopReset').addEventListener('click', resetLijsten);
+window.addEventListener('online', () => { verwerkWachtrij().catch(() => {}); });
+
 // ---- Start ----
-document.getElementById('clientid').value = inst.clientId || '';
-document.getElementById('pad').value = inst.pad || '/prestaties.xlsx';
-vulKeuzes();
-window.addEventListener('online', () => verwerkWachtrij());
+try {
+  $('clientid').value = inst.clientId || '';
+  $('pad').value = inst.pad || '/prestaties.xlsx';
+  vulKeuzes();
+  if (typeof XLSX === 'undefined') {
+    const b = $('fout'); b.style.display = 'block';
+    b.textContent += 'Let op: Excel-bibliotheek niet geladen. Controleer je internetverbinding en ververs de pagina.\n';
+  }
+} catch (e) {
+  const b = $('fout'); b.style.display = 'block';
+  b.textContent += 'Startfout: ' + e.message + '\n';
+}
+</script>
+</body>
+</html>
